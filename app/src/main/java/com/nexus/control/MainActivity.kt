@@ -126,7 +126,18 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         if (savedInstanceState == null) destination = destinationFrom(intent)
-        setContent { NexusTheme { Root() } }
+        setContent {
+            NexusTheme {
+                NexusRoot(
+                    viewModel = viewModel,
+                    actions = actions,
+                    destination = destination,
+                    onDestinationHandled = { destination = null },
+                    explaining = explaining,
+                    onExplanationClosed = { explaining = null },
+                )
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -169,67 +180,74 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun Root() {
-        val state by viewModel.state.collectAsStateWithLifecycle()
-        var showSettings by rememberSaveable { mutableStateOf(false) }
-        val snackbar = remember { SnackbarHostState() }
-        val listState = rememberLazyListState()
-        val screenActions = remember { SettingsAwareActions(actions) { showSettings = true } }
-
-        LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-        LaunchedEffect(destination) {
-            destination?.let {
-                showSettings = false
-                listState.animateScrollToItem(it.ordinal)
-                destination = null
-            }
-        }
-        BackHandler(showSettings) { showSettings = false }
-
-        CompositionLocalProvider(LocalUserSettings provides state.settings) {
-            Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-                AnimatedContent(
-                    targetState = showSettings,
-                    transitionSpec = {
-                        (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith fadeOut()
-                    },
-                    label = "screen",
-                    modifier = Modifier.padding(padding),
-                ) { settingsVisible ->
-                    if (settingsVisible) {
-                        SettingsScreen(
-                            state.settings, state.permissions, screenActions,
-                            onBack = { showSettings = false },
-                            onHaptics = viewModel::setHaptics,
-                            onReduceMotion = viewModel::setReduceMotion,
-                            onMessage = viewModel::show,
-                        )
-                    } else {
-                        DashboardScreen(state, screenActions, listState = listState)
-                    }
-                }
-            }
-            explaining?.let { request ->
-                AlertDialog(
-                    onDismissRequest = { explaining = null },
-                    title = { Text(request.title) },
-                    text = { Text(request.body) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            explaining = null
-                            actions.openScreen(request.screen)
-                        }) { Text("Continue") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { explaining = null }) { Text("Not now") }
-                    },
-                )
-            }
-        }
-    }
-
     companion object {
         const val EXTRA_DESTINATION = "com.nexus.control.DESTINATION"
+    }
+}
+
+@Composable
+private fun NexusRoot(
+    viewModel: DashboardViewModel,
+    actions: DashboardActions,
+    destination: Destination?,
+    onDestinationHandled: () -> Unit,
+    explaining: Explain?,
+    onExplanationClosed: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+    val screenActions = remember { SettingsAwareActions(actions) { showSettings = true } }
+
+    LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(destination) {
+        destination?.let {
+            showSettings = false
+            listState.animateScrollToItem(it.ordinal)
+            onDestinationHandled()
+        }
+    }
+    BackHandler(showSettings) { showSettings = false }
+
+    CompositionLocalProvider(LocalUserSettings provides state.settings) {
+        Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+            AnimatedContent(
+                targetState = showSettings,
+                transitionSpec = {
+                    (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith fadeOut()
+                },
+                label = "screen",
+                modifier = Modifier.padding(padding),
+            ) { settingsVisible ->
+                if (settingsVisible) {
+                    SettingsScreen(
+                        state.settings, state.permissions, screenActions,
+                        onBack = { showSettings = false },
+                        onHaptics = viewModel::setHaptics,
+                        onReduceMotion = viewModel::setReduceMotion,
+                        onMessage = viewModel::show,
+                    )
+                } else {
+                    DashboardScreen(state, screenActions, listState = listState)
+                }
+            }
+        }
+        explaining?.let { request ->
+            AlertDialog(
+                onDismissRequest = onExplanationClosed,
+                title = { Text(request.title) },
+                text = { Text(request.body) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onExplanationClosed()
+                        actions.openScreen(request.screen)
+                    }) { Text("Continue") }
+                },
+                dismissButton = {
+                    TextButton(onClick = onExplanationClosed) { Text("Not now") }
+                },
+            )
+        }
     }
 }
