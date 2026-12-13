@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,3 +24,13 @@ jobs:
           name: nexus-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publish APK as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "build-${{ github.run_number }}"
+          app/build/outputs/apk/debug/app-debug.apk
+          --title "NEXUS build ${{ github.run_number }}"
+          --notes "Debug APK. Download app-debug.apk below. Uninstall an older build first."
+          --target "${{ github.sha }}"
