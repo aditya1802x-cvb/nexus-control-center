@@ -69,6 +69,14 @@ private enum class Explain(val title: String, val body: String, val screen: Syst
     ),
 }
 
+/** A named class: an anonymous delegate inside a composable crashes the Kotlin 2.0 backend. */
+private class SettingsAwareActions(
+    base: DashboardActions,
+    private val onOpenSettings: () -> Unit,
+) : DashboardActions by base {
+    override fun openSettings() = onOpenSettings()
+}
+
 class MainActivity : ComponentActivity() {
     private val viewModel: DashboardViewModel by viewModels()
     private var destination by mutableStateOf<Destination?>(null)
@@ -167,13 +175,7 @@ class MainActivity : ComponentActivity() {
         var showSettings by rememberSaveable { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
         val listState = rememberLazyListState()
-        val screenActions = remember {
-            object : DashboardActions by actions {
-                override fun openSettings() {
-                    showSettings = true
-                }
-            }
-        }
+        val screenActions = remember { SettingsAwareActions(actions) { showSettings = true } }
 
         LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
         LaunchedEffect(destination) {
